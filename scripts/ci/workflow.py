@@ -216,6 +216,7 @@ def apply_anisette_retry_patch():
                 // Also retry anisette fetch/network failures (bad server in
                 // rotation: TLS errors, redirect loops) instead of stopping.
                 let retryable = description.contains("29004")
+                    || description.contains("20970")
                     || description.contains("NSURLErrorDomain")
                     || description.contains("too many HTTP redirects")
                 guard retryable else { throw error }
