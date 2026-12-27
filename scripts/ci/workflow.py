@@ -139,7 +139,44 @@ def clean_spm_cache():
 # BUILD
 # ----------------------------------------------------------
 
+def apply_grandslam_app_name_patch():
+    """Name the app on GrandSlam init/complete (Apple -20970 since 2026-12-25).
+
+    Patches the SideSign submodule checkout in place. apptokens stays
+    unnamed: it asks for Xcode's token. Fails the build if the anchor
+    moved, so an unpatched IPA can never ship silently.
+    """
+    target = ROOT / "Dependencies/SideSign/Sources/DeveloperPortal/Authentication.swift"
+    text = target.read_text()
+    if "X-Apple-I-Client-Bundle-Id" in text:
+        print("GrandSlam app-name patch already present", file=sys.stderr)
+        return
+    anchor = (
+        "        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }\n"
+        "\n"
+        "        if let allHeaders = request.allHTTPHeaderFields {"
+    )
+    if text.count(anchor) != 1:
+        raise SystemExit(f"GrandSlam patch anchor found {text.count(anchor)} times in {target}")
+    patch = (
+        "        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }\n"
+        "\n"
+        "        // Since 2026-12-25 Apple answers GrandSlam init with -20970 unless the\n"
+        "        // request names the client app. Name SideStore on init/complete only;\n"
+        "        // apptokens asks for Xcode's token and must stay unnamed.\n"
+        "        if let operation = requestParameters[\"o\"] as? String,\n"
+        "           operation == \"init\" || operation == \"complete\" {\n"
+        "            request.setValue(\"com.SideStore.SideStore\", forHTTPHeaderField: \"X-Apple-I-Client-Bundle-Id\")\n"
+        "            request.setValue(\"SideStore\", forHTTPHeaderField: \"X-Apple-Client-App-Name\")\n"
+        "        }\n"
+        "\n"
+        "        if let allHeaders = request.allHTTPHeaderFields {"
+    )
+    target.write_text(text.replace(anchor, patch))
+    print("Applied GrandSlam app-name patch (-20970)", file=sys.stderr)
+
 def build():
+    apply_grandslam_app_name_patch()
     run("mkdir -p build/logs")
     run("rm -rf AltStore/Resources/Icons.xcassets/Modern/*")
     run(
