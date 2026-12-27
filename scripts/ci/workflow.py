@@ -195,17 +195,28 @@ def apply_anisette_retry_patch():
         raise SystemExit(f"Anisette retry patch anchor found {text.count(anchor)} times in {target}")
     wrapper = '''    private func signIn(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
         // -29004: Apple refuses most new anisette identities; retry with a
-        // fresh identity (clear adi.pb) up to 40 times, like SideInstaller.
+        // fresh identity up to 100 times, rotating anisette servers.
+        // 40 tries on one server all failed on-device (2026-12-27), so also
+        // clear the device identifier: a reused identifier may make the
+        // server hand back an equivalent identity.
+        let servers = await AnisetteServersManager.shared.getActiveServerURLs()
+        if !servers.isEmpty {
+            UserDefaults.standard.disableAnisetteRotation = true
+        }
         var lastError: Error?
-        for attempt in 1...40 {
+        for attempt in 1...100 {
+            if !servers.isEmpty {
+                UserDefaults.standard.menuAnisetteURL = servers[(attempt - 1) % servers.count]
+            }
             do {
                 return try await self.signInOnce(appleID: appleID, password: password)
             } catch {
                 lastError = error
                 let description = "\\(error) \\(error.localizedDescription)"
                 guard description.contains("29004") else { throw error }
-                debugLog("[SignInOperation] -29004 on attempt \\(attempt)/40, clearing adi.pb for a fresh anisette identity")
+                debugLog("[SignInOperation] -29004 on attempt \\(attempt)/100, clearing adi.pb + identifier for a fresh anisette identity")
                 AnisetteConfigManager.shared.anisetteAdiBlob = nil
+                AnisetteConfigManager.shared.anisetteIdentifier = nil
             }
         }
         throw lastError!
