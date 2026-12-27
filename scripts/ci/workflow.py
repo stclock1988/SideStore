@@ -217,6 +217,10 @@ def apply_anisette_retry_patch():
                 debugLog("[SignInOperation] -29004 on attempt \\(attempt)/100, clearing adi.pb + identifier for a fresh anisette identity")
                 AnisetteConfigManager.shared.anisetteAdiBlob = nil
                 AnisetteConfigManager.shared.anisetteIdentifier = nil
+                // Without this, AnisetteDataManager reuses its cached remote
+                // anisette data and every retry sends the same identity
+                // (seen in on-device log 2026-12-27: 40 identical -29004).
+                await SideSign.AnisetteDataManager.shared.clearCache()
             }
         }
         throw lastError!
