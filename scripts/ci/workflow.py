@@ -175,8 +175,49 @@ def apply_grandslam_app_name_patch():
     target.write_text(text.replace(anchor, patch))
     print("Applied GrandSlam app-name patch (-20970)", file=sys.stderr)
 
+def apply_anisette_retry_patch():
+    """Retry sign-in with a fresh anisette identity on -29004.
+
+    Since 2026-12 Apple refuses most newly provisioned anisette identities
+    with -29004 (possible environment mismatch); roughly 1 in 12 is
+    accepted. SideInstaller retries up to 20 identities per server.
+    Wrap SignInOperation.signIn: on -29004 clear the stored adi.pb blob
+    so the next attempt provisions a fresh identity, up to 40 attempts.
+    Fails the build if the anchor moved.
+    """
+    target = ROOT / "SideStore/Core/Operations/StandaloneOperations/SignInOperation.swift"
+    text = target.read_text()
+    if "signInOnce" in text:
+        print("Anisette retry patch already present", file=sys.stderr)
+        return
+    anchor = "    private func signIn(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {"
+    if text.count(anchor) != 1:
+        raise SystemExit(f"Anisette retry patch anchor found {text.count(anchor)} times in {target}")
+    wrapper = '''    private func signIn(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
+        // -29004: Apple refuses most new anisette identities; retry with a
+        // fresh identity (clear adi.pb) up to 40 times, like SideInstaller.
+        var lastError: Error?
+        for attempt in 1...40 {
+            do {
+                return try await self.signInOnce(appleID: appleID, password: password)
+            } catch {
+                lastError = error
+                let description = "\\(error) \\(error.localizedDescription)"
+                guard description.contains("29004") else { throw error }
+                debugLog("[SignInOperation] -29004 on attempt \\(attempt)/40, clearing adi.pb for a fresh anisette identity")
+                AnisetteConfigManager.shared.anisetteAdiBlob = nil
+            }
+        }
+        throw lastError!
+    }
+
+    private func signInOnce(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {'''
+    target.write_text(text.replace(anchor, wrapper))
+    print("Applied anisette retry patch (-29004)", file=sys.stderr)
+
 def build():
     apply_grandslam_app_name_patch()
+    apply_anisette_retry_patch()
     run("mkdir -p build/logs")
     run("rm -rf AltStore/Resources/Icons.xcassets/Modern/*")
     run(
