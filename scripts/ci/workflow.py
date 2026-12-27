@@ -213,7 +213,12 @@ def apply_anisette_retry_patch():
             } catch {
                 lastError = error
                 let description = "\\(error) \\(error.localizedDescription)"
-                guard description.contains("29004") else { throw error }
+                // Also retry anisette fetch/network failures (bad server in
+                // rotation: TLS errors, redirect loops) instead of stopping.
+                let retryable = description.contains("29004")
+                    || description.contains("NSURLErrorDomain")
+                    || description.contains("too many HTTP redirects")
+                guard retryable else { throw error }
                 debugLog("[SignInOperation] -29004 on attempt \\(attempt)/100, clearing adi.pb + identifier for a fresh anisette identity")
                 AnisetteConfigManager.shared.anisetteAdiBlob = nil
                 AnisetteConfigManager.shared.anisetteIdentifier = nil
